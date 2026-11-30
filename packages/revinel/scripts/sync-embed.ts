@@ -20,7 +20,7 @@ try {
   await writeFile(destFile, `${banner}${built.trimEnd()}\n`)
   process.stdout.write(`synced embed.js → ${path.relative(process.cwd(), destFile)}\n`)
 } catch (error) {
-  // ponytail: the public mirror (revinel/revinel-js) has no apps/app — embed.js is a
+  // The public mirror (revinel/revinel-js) has no apps/app: embed.js is a
   // monorepo-only static asset, so skip the copy there instead of failing the build.
   if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
     throw error
