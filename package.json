@@ -11,5 +11,5 @@
   "devDependencies": {
     "@underpin/config": "1.12.1"
   },
-  "packageManager": "bun@1.4.4"
+  "packageManager": "bun@1.4.5"
 }
