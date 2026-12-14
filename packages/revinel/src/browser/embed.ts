@@ -1,5 +1,5 @@
 // Script bootstrap for the zero-build `<script src=".../embed.js">` integration.
-// Built to an IIFE and synced to `apps/app/public/embed.js` (see tsdown.config
+// Built to an IIFE and synced to `apps/web/public/embed.js` (see tsdown.config
 // + scripts/sync-embed.ts). The mount/iframe logic lives ONLY in
 // `mountTierSelector` (./index) — this file just adds the `window.Revinel`
 // queue/singleton wrapper that the script snippet depends on.

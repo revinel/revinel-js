@@ -23,7 +23,7 @@ export default defineConfig([
     external: ["react", "react/jsx-runtime"],
     checks: { moduleLevelDirective: false },
   },
-  // Script bootstrap: a single minified IIFE synced to apps/app/public/embed.js. It must be
+  // Script bootstrap: a single minified IIFE synced to apps/web/public/embed.js. It must be
   // fully self-contained for a plain <script> tag.
   {
     entry: { embed: "src/browser/embed.ts" },
