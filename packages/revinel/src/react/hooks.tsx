@@ -41,19 +41,19 @@ export interface RevinelTrackingOptions {
   disabled?: boolean
   threshold?: number
   viewabilityDurationMs?: number
-  // Impressions fire once per ad id for the component's lifetime. Pass a value
-  // that changes per page view (e.g. the current pathname) to re-arm tracking
-  // for a layout-persistent ad that never remounts on client-side navigation.
+  /**
+   * Change this key on navigation to count the same ad again without remounting.
+   */
   resetKey?: string | number
-  /** External ref composed into `impressionRef` (object or callback ref). */
+  /**
+   * Object or callback ref to attach alongside `impressionRef`.
+   */
   ref?: Ref<HTMLElement>
 }
 
 /**
- * Assign a node to an object or callback ref and return a cleanup that detaches
- * it. For callback refs we honor a React-19-style returned cleanup and, when
- * absent, synthesize the React-18 `ref(null)` detach ourselves so both versions
- * behave identically.
+ * Use the cleanup returned by React 19 callback refs, falling back to
+ * `ref(null)` for React 18 callbacks.
  */
 export function applyRef<T>(ref: Ref<T> | undefined, node: T): (() => void) | undefined {
   if (typeof ref === "function") {
@@ -85,9 +85,7 @@ export function useAd<TMeta = RevinelMeta>({
 }: RevinelAdOptions = {}): RevinelQueryState<RevinelAd<TMeta> | null> {
   const client = useRevinelClient()
   const excludeKey = excludeIds?.join(",") ?? ""
-  // Same trick as excludeKey: key on content, not identity, so inline objects
-  // (`weight`, `request`) and arrays (`tierId`) don't refetch every render but
-  // real value changes do.
+  // Compare inline options by value so rerenders do not trigger extra requests.
   const weightKey = JSON.stringify(weight)
   const tierKey = Array.isArray(tierId) ? tierId.join(",") : (tierId ?? "")
   const requestKey = JSON.stringify(request)
@@ -122,9 +120,71 @@ export function useAds<TMeta = RevinelMeta>({
   return useRevinelQuery<RevinelAd<TMeta>[]>(enabled, [], getData)
 }
 
+function observeImpression(
+  element: HTMLElement,
+  threshold: number,
+  durationMs: number,
+  onImpression: () => void,
+) {
+  const page = element.ownerDocument
+  let meetsThreshold = false
+  let timer: ReturnType<typeof setTimeout> | null = null
+  let stopped = false
+
+  function cancelTimer() {
+    if (timer !== null) {
+      clearTimeout(timer)
+      timer = null
+    }
+  }
+
+  function stop() {
+    stopped = true
+    cancelTimer()
+    observer.disconnect()
+    page.removeEventListener("visibilitychange", updateTimer)
+  }
+
+  function handleEntries(entries: IntersectionObserverEntry[]) {
+    // A single batch can contain both a dip and a recovery.
+    for (const entry of entries) {
+      meetsThreshold = entry.isIntersecting && entry.intersectionRatio >= threshold
+      if (!meetsThreshold) {
+        cancelTimer()
+      }
+    }
+    updateTimer()
+  }
+
+  function updateTimer() {
+    if (stopped || !meetsThreshold || page.visibilityState !== "visible") {
+      cancelTimer()
+      return
+    }
+    if (timer !== null) {
+      return
+    }
+
+    const pending = setTimeout(() => {
+      // Undelivered changes can cancel or replace the timer that just expired.
+      handleEntries(observer.takeRecords?.() ?? [])
+      if (timer !== pending) {
+        return
+      }
+
+      stop()
+      onImpression()
+    }, durationMs)
+    timer = pending
+  }
+
+  const observer = new IntersectionObserver(handleEntries, { threshold })
+  observer.observe(element)
+  page.addEventListener("visibilitychange", updateTimer)
+  return stop
+}
+
 export function useTracking(
-  // Only the id is read, so accept the id directly or anything carrying one (the
-  // full ad, or a reduced render shape of your own).
   ad: { id: string } | string | null | undefined,
   {
     disabled = false,
@@ -136,18 +196,15 @@ export function useTracking(
 ): RevinelTrackingResult {
   const client = useRevinelClient()
   const [element, setElement] = useState<HTMLElement | null>(null)
-  const trackedAdId = useRef<string | null>(null)
+  const lastImpressionKey = useRef<string | null>(null)
   const adId = (typeof ad === "string" ? ad : ad?.id) ?? null
-  // Guard on a composite of resetKey + id (unit-separator so the two can never
-  // collide), so a resetKey change re-arms tracking for the same ad id.
-  const trackKey = adId == null ? null : `${resetKey ?? ""}␟${adId}`
+  const impressionKey = adId === null ? null : `${resetKey ?? ""}␟${adId}`
 
   const cleanupRef = useRef<(() => void) | null>(null)
 
   const impressionRef = useCallback<RefCallback<HTMLElement>>(
     node => {
-      // Run any pending external cleanup + clear state (React 18 null call, or
-      // re-attach). Idempotent: null it out so a later React 19 cleanup no-ops.
+      // React 18 detaches with a null node instead of calling the returned cleanup.
       cleanupRef.current?.()
       cleanupRef.current = null
 
@@ -170,41 +227,24 @@ export function useTracking(
   )
 
   useEffect(() => {
-    if (disabled || !adId || !element || typeof IntersectionObserver === "undefined") return
-    if (trackedAdId.current === trackKey) return
-
-    let timer: ReturnType<typeof setTimeout> | null = null
-
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry?.isIntersecting) {
-          timer = setTimeout(() => {
-            if (trackedAdId.current === trackKey) return
-            trackedAdId.current = trackKey
-            client.recordImpression(adId).catch(() => {})
-          }, viewabilityDurationMs)
-          return
-        }
-
-        if (timer) {
-          clearTimeout(timer)
-          timer = null
-        }
-      },
-      { threshold },
-    )
-
-    observer.observe(element)
-
-    return () => {
-      observer.disconnect()
-      if (timer) clearTimeout(timer)
+    if (disabled || !adId || !element || typeof IntersectionObserver === "undefined") {
+      return
     }
-  }, [adId, trackKey, client, disabled, element, threshold, viewabilityDurationMs])
+    if (lastImpressionKey.current === impressionKey) {
+      return
+    }
+
+    return observeImpression(element, threshold, viewabilityDurationMs, () => {
+      lastImpressionKey.current = impressionKey
+      void client.recordImpression(adId).catch(() => {})
+    })
+  }, [adId, impressionKey, client, disabled, element, threshold, viewabilityDurationMs])
 
   const trackClick = useCallback(() => {
-    if (disabled || !adId) return
-    client.recordClick(adId).catch(() => {})
+    if (disabled || !adId) {
+      return
+    }
+    void client.recordClick(adId).catch(() => {})
   }, [adId, client, disabled])
 
   const getClickProps = useCallback(
@@ -217,12 +257,11 @@ export function useTracking(
           trackClick()
           props.onClick?.(event)
         },
-        // Middle-click / open-in-new-tab fire `auxclick`, not `click`, so wire
-        // it too — filtered to the middle button (right-click opens the context
-        // menu, not an ad click). The keepalive recording survives the
-        // resulting navigation.
+        // Middle clicks open a new tab. Right clicks only open the context menu.
         onAuxClick: (event: MouseEvent<TElement>) => {
-          if (event.button === 1) trackClick()
+          if (event.button === 1) {
+            trackClick()
+          }
           props.onAuxClick?.(event)
         },
       }

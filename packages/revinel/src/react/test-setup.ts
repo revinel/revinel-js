@@ -14,49 +14,62 @@ GlobalRegistrator.register()
 
 Object.assign(globalThis, nativeStreams)
 
-// happy-dom ships no IntersectionObserver. Register a controllable stub whose
-// observed elements can be flipped intersecting on demand via `fireIntersect`.
-interface StubObserver {
-  callback: IntersectionObserverCallback
-  elements: Set<Element>
-}
+// Happy DOM provides the observer types but does not calculate intersections.
+const observers = new Set<MockIntersectionObserver>()
 
-const observers = new Set<StubObserver>()
+class MockIntersectionObserver extends IntersectionObserver {
+  readonly callback: IntersectionObserverCallback
+  readonly elements = new Set<Element>()
+  readonly records: IntersectionObserverEntry[] = []
 
-class MockIntersectionObserver {
-  private stub: StubObserver
-
-  constructor(callback: IntersectionObserverCallback) {
-    this.stub = { callback, elements: new Set() }
-    observers.add(this.stub)
+  constructor(callback: IntersectionObserverCallback, options?: IntersectionObserverInit) {
+    super(callback, options)
+    this.callback = callback
   }
 
   observe(element: Element) {
-    this.stub.elements.add(element)
+    this.elements.add(element)
+    observers.add(this)
   }
 
   unobserve(element: Element) {
-    this.stub.elements.delete(element)
+    this.elements.delete(element)
   }
 
   disconnect() {
-    this.stub.elements.clear()
-    observers.delete(this.stub)
+    this.elements.clear()
+    observers.delete(this)
   }
 
   takeRecords() {
-    return []
+    return this.records.splice(0)
   }
 }
 
-globalThis.IntersectionObserver = MockIntersectionObserver as unknown as typeof IntersectionObserver
+globalThis.IntersectionObserver = MockIntersectionObserver
 
-/** Fire an intersection callback for every currently-observed element. */
-export function fireIntersect(isIntersecting: boolean) {
-  for (const { callback, elements } of observers) {
-    const entries = [...elements].map(
-      target => ({ isIntersecting, target }) as IntersectionObserverEntry,
-    )
-    if (entries.length) callback(entries, {} as IntersectionObserver)
+export function queueIntersect(intersectionRatio: number) {
+  for (const { elements, records } of observers) {
+    for (const target of elements) {
+      records.push(
+        Object.assign(new IntersectionObserverEntry(), {
+          isIntersecting: intersectionRatio > 0,
+          intersectionRatio,
+          target,
+        }),
+      )
+    }
+  }
+}
+
+export function fireIntersect(...ratios: number[]) {
+  for (const ratio of ratios) {
+    queueIntersect(ratio)
+  }
+  for (const observer of observers) {
+    const entries = observer.takeRecords()
+    if (entries.length) {
+      observer.callback(entries, observer)
+    }
   }
 }
