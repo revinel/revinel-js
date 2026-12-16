@@ -10,6 +10,7 @@ import {
   useRef,
   useState,
 } from "react"
+import { contextQuery } from "../context"
 import {
   type RevinelAd,
   type RevinelCheckoutOptions,
@@ -81,9 +82,11 @@ export function useAd<TMeta = RevinelMeta>({
   weight,
   tierId,
   excludeIds,
+  context,
   request,
 }: RevinelAdOptions = {}): RevinelQueryState<RevinelAd<TMeta> | null> {
   const client = useRevinelClient()
+  const contextKey = contextQuery(context).toString()
   const excludeKey = excludeIds?.join(",") ?? ""
   // Compare inline options by value so rerenders do not trigger extra requests.
   const weightKey = JSON.stringify(weight)
@@ -91,8 +94,8 @@ export function useAd<TMeta = RevinelMeta>({
   const requestKey = JSON.stringify(request)
 
   const getData = useCallback(
-    () => client.getAd<TMeta>({ weight, tierId, excludeIds, request }),
-    [client, excludeKey, requestKey, weightKey, tierKey],
+    () => client.getAd<TMeta>({ context, weight, tierId, excludeIds, request }),
+    [client, contextKey, excludeKey, requestKey, weightKey, tierKey],
   )
 
   return useRevinelQuery<RevinelAd<TMeta> | null>(enabled, null, getData)
@@ -103,18 +106,20 @@ export function useAds<TMeta = RevinelMeta>({
   weight,
   tierId,
   excludeIds,
+  context,
   count,
   request,
 }: RevinelAdsOptions = {}): RevinelQueryState<RevinelAd<TMeta>[]> {
   const client = useRevinelClient()
+  const contextKey = contextQuery(context).toString()
   const excludeKey = excludeIds?.join(",") ?? ""
   const weightKey = JSON.stringify(weight)
   const tierKey = Array.isArray(tierId) ? tierId.join(",") : (tierId ?? "")
   const requestKey = JSON.stringify(request)
 
   const getData = useCallback(
-    () => client.getAds<TMeta>({ weight, tierId, excludeIds, count, request }),
-    [client, count, excludeKey, requestKey, weightKey, tierKey],
+    () => client.getAds<TMeta>({ context, weight, tierId, excludeIds, count, request }),
+    [client, count, contextKey, excludeKey, requestKey, weightKey, tierKey],
   )
 
   return useRevinelQuery<RevinelAd<TMeta>[]>(enabled, [], getData)
@@ -185,7 +190,7 @@ function observeImpression(
 }
 
 export function useTracking(
-  ad: { id: string } | string | null | undefined,
+  ad: Pick<RevinelAd, "id" | "decisionId"> | string | null | undefined,
   {
     disabled = false,
     threshold = 0.5,
@@ -196,9 +201,12 @@ export function useTracking(
 ): RevinelTrackingResult {
   const client = useRevinelClient()
   const [element, setElement] = useState<HTMLElement | null>(null)
-  const lastImpressionKey = useRef<string | null>(null)
   const adId = (typeof ad === "string" ? ad : ad?.id) ?? null
-  const impressionKey = adId === null ? null : `${resetKey ?? ""}␟${adId}`
+  const decisionId = typeof ad === "object" ? ad?.decisionId : undefined
+  const adKey = adId === null ? null : `${adId}␟${decisionId ?? ""}`
+  const page = useRef(resetKey)
+  const lastRenderKey = useRef<string | null>(null)
+  const lastImpressionKey = useRef<string | null>(null)
 
   const cleanupRef = useRef<(() => void) | null>(null)
 
@@ -226,26 +234,52 @@ export function useTracking(
     [ref],
   )
 
+  // A visit can end without a new ad ever mounting or becoming visible.
+  useEffect(() => {
+    if (!Object.is(page.current, resetKey)) {
+      page.current = resetKey
+      lastRenderKey.current = null
+      lastImpressionKey.current = null
+    }
+  }, [resetKey])
+
+  useEffect(() => {
+    if (!disabled && element && adId && decisionId && adKey !== lastRenderKey.current) {
+      lastRenderKey.current = adKey
+      void client.recordRender(adId, { decisionId }).catch(() => {})
+    }
+  }, [adId, decisionId, adKey, resetKey, client, disabled, element])
+
   useEffect(() => {
     if (disabled || !adId || !element || typeof IntersectionObserver === "undefined") {
       return
     }
-    if (lastImpressionKey.current === impressionKey) {
+    if (lastImpressionKey.current === adKey) {
       return
     }
 
     return observeImpression(element, threshold, viewabilityDurationMs, () => {
-      lastImpressionKey.current = impressionKey
-      void client.recordImpression(adId).catch(() => {})
+      lastImpressionKey.current = adKey
+      void client.recordImpression(adId, { decisionId }).catch(() => {})
     })
-  }, [adId, impressionKey, client, disabled, element, threshold, viewabilityDurationMs])
+  }, [
+    adId,
+    decisionId,
+    adKey,
+    resetKey,
+    client,
+    disabled,
+    element,
+    threshold,
+    viewabilityDurationMs,
+  ])
 
   const trackClick = useCallback(() => {
     if (disabled || !adId) {
       return
     }
-    void client.recordClick(adId).catch(() => {})
-  }, [adId, client, disabled])
+    void client.recordClick(adId, { decisionId }).catch(() => {})
+  }, [adId, decisionId, client, disabled])
 
   const getClickProps = useCallback(
     <TElement extends HTMLElement>(

@@ -100,7 +100,7 @@ export function useRevinelQuery<TData>(
   initialData: TData,
   getData: () => Promise<TData>,
 ): RevinelQueryState<TData> {
-  const [data, setData] = useState(initialData)
+  const [result, setResult] = useState({ source: getData, data: initialData })
   const [isLoading, setIsLoading] = useState(enabled)
   const [error, setError] = useState<Error | null>(null)
   const latestRequestId = useRef(0)
@@ -112,11 +112,13 @@ export function useRevinelQuery<TData>(
 
     try {
       const nextData = await getData()
-      if (requestId === latestRequestId.current) setData(nextData)
+      if (requestId === latestRequestId.current) setResult({ source: getData, data: nextData })
       return nextData
     } catch (caught) {
       const nextError = getError(caught)
-      if (requestId === latestRequestId.current) setError(nextError)
+      if (requestId === latestRequestId.current) {
+        setError(nextError)
+      }
       throw nextError
     } finally {
       if (requestId === latestRequestId.current) setIsLoading(false)
@@ -130,7 +132,14 @@ export function useRevinelQuery<TData>(
     }
 
     refetch().catch(() => {})
+    return () => {
+      latestRequestId.current++
+    }
   }, [enabled, refetch])
 
-  return { data, isLoading, error, refetch }
+  // Hide the previous placement during the render before its effect cleans up.
+  if (result.source !== getData) {
+    return { data: initialData, isLoading: enabled && !error, error, refetch }
+  }
+  return { data: result.data, isLoading, error, refetch }
 }

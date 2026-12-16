@@ -1,5 +1,7 @@
+import { contextQuery, type RevinelAdContext } from "./context"
 import { isLocalHostname } from "./local-hostname"
 
+export { normalizeAdContext, type RevinelAdContext } from "./context"
 export { isLocalHostname } from "./local-hostname"
 
 const DEFAULT_API_URL = "https://api.revinel.com"
@@ -45,6 +47,7 @@ export type RevinelMeta = keyof RevinelMetaRegistry extends never
  * (see above) to type it globally, or pass `TMeta` per call as a one-off override.
  */
 export interface RevinelAd<TMeta = RevinelMeta> {
+  decisionId?: string
   id: string
   name: string
   websiteUrl: string
@@ -153,6 +156,7 @@ export interface RevinelWeightFilter {
 }
 
 export interface RevinelPlacementOptions {
+  context?: RevinelAdContext
   weight?: RevinelWeightFilter
   /**
    * Serve only from this tier, or any tier in a set — a fixed slot backed by
@@ -169,6 +173,8 @@ export type RevinelPlacementListOptions = RevinelPlacementOptions & {
 }
 
 export interface RevinelTrackOptions {
+  decisionId?: string
+  eventId?: string
   request?: RevinelRequestOptions
 }
 
@@ -312,6 +318,13 @@ export interface RevinelClient {
   getAds: <TMeta = RevinelMeta>(
     options?: RevinelPlacementListOptions,
   ) => Promise<RevinelAd<TMeta>[]>
+  /**
+   * Count one rendered contextual placement, independently of visibility.
+   */
+  recordRender: (
+    adId: string,
+    options: RevinelTrackOptions & { decisionId: string },
+  ) => Promise<TrackResponse>
   /** Record an impression for an ad. */
   recordImpression: (adId: string, options?: RevinelTrackOptions) => Promise<TrackResponse>
   /** Record a click for an ad. */
@@ -367,6 +380,7 @@ export function createRevinelClient({
     tierId,
     excludeIds,
     count,
+    context,
   }: RevinelPlacementListOptions = {}): string {
     const params = new URLSearchParams()
     // Bracket notation the OpenAPI handler deserializes into `{ weight: {...} }`.
@@ -380,6 +394,9 @@ export function createRevinelClient({
     if (excludeIds?.length) params.set("excludeIds", excludeIds.join(","))
     if (count !== undefined) params.set("count", String(count))
 
+    for (const [name, value] of contextQuery(context)) {
+      params.set(name, value)
+    }
     const query = params.toString()
     const path = `/v1/workspaces/${encodeURIComponent(workspaceId)}/ads/serving`
     return query ? `${path}?${query}` : path
@@ -396,6 +413,9 @@ export function createRevinelClient({
       withRevalidateDefault(mergeRequestOptions(request, placementRequest)),
     )
 
+    if (options.context) {
+      effective.referrerPolicy = "no-referrer"
+    }
     const response = await fetcher(`${baseUrl}${buildServingAdsPath(options)}`, effective)
 
     return (await readJson<{ ads: RevinelAd<TMeta>[] }>(response)).ads
@@ -408,7 +428,7 @@ export function createRevinelClient({
     return ads[0] ?? null
   }
 
-  function recordEvent(kind: "impression" | "click") {
+  function recordEvent(kind: "impression" | "click" | "render") {
     return async (adId: string, options: RevinelTrackOptions = {}): Promise<TrackResponse> => {
       if (!isLocalApi && isLocalPage()) {
         if (!hasLoggedLocalSkip) {
@@ -419,10 +439,21 @@ export function createRevinelClient({
         return { success: false }
       }
 
+      const { decisionId, eventId, request: init } = options
+      if (!decisionId && (kind === "render" || eventId)) {
+        return { success: false }
+      }
+      const payload = decisionId
+        ? mergeRequestOptions(init, {
+            headers: { "content-type": "application/json" },
+            referrerPolicy: "no-referrer",
+            body: JSON.stringify({ decisionId, eventId: eventId ?? crypto.randomUUID() }),
+          })
+        : init
       return await fetchJson<TrackResponse>(`/v1/ads/${encodeURIComponent(adId)}/${kind}s`, {
         method: "POST",
         keepalive: true,
-        ...options.request,
+        ...payload,
       })
     }
   }
@@ -467,6 +498,7 @@ export function createRevinelClient({
     getAds,
     recordImpression,
     recordClick,
+    recordRender: recordEvent("render"),
     getTiers,
     createCheckout,
   }
