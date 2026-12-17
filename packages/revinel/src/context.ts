@@ -2,7 +2,9 @@ export interface RevinelAdContext {
   position: string
   path?: string
   product?: string
+  primaryTopic?: string
   topics?: readonly string[]
+  nearbyTopics?: readonly string[]
   intent?: string
   section?: string
 }
@@ -17,6 +19,11 @@ function key(value: unknown) {
   }
   const normalized = value.trim().toLowerCase()
   return keyPattern.test(normalized) ? normalized : undefined
+}
+
+function normalizeTopics(values?: readonly string[]) {
+  const topics = [...new Set(values?.map(key))].filter((topic): topic is string => !!topic).sort()
+  return topics.length ? topics : undefined
 }
 
 /**
@@ -46,21 +53,23 @@ export function normalizeAdContext(input?: RevinelAdContext): RevinelAdContext |
     }
   }
 
-  if (input.topics !== undefined && (!Array.isArray(input.topics) || input.topics.length > 8)) {
-    return
+  for (const list of [input.topics, input.nearbyTopics]) {
+    if (list !== undefined && (!Array.isArray(list) || list.length > 8)) return
   }
-  const topics = [...new Set(input.topics?.map(key))]
-    .filter((topic): topic is string => !!topic)
-    .sort()
+  const topics = normalizeTopics(input.topics)
+  const nearbyTopics = normalizeTopics(input.nearbyTopics)
+  const primaryTopic = key(input.primaryTopic)
   const product = key(input.product)
-  if (!path && !product && !topics.length) {
+  if (!path && !product && !primaryTopic && !topics && !nearbyTopics) {
     return
   }
   return {
     position,
     path,
     product,
-    topics: topics.length ? topics : undefined,
+    primaryTopic,
+    topics,
+    nearbyTopics,
     intent: key(input.intent),
     section: key(input.section),
   }

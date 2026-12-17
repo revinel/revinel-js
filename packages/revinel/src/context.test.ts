@@ -44,6 +44,35 @@ describe("ad context", () => {
     })
   })
 
+  it("keeps the publisher's main topic separate from sorted page and nearby labels", () => {
+    const position = "first"
+    expect(
+      normalizeAdContext({
+        position,
+        primaryTopic: " Hosting ",
+        topics: ["Hosting", "Cloud"],
+        nearbyTopics: ["Storage", "backup", "storage", "someone@example.org"],
+      }),
+    ).toEqual({
+      position,
+      primaryTopic: "hosting",
+      topics: ["cloud", "hosting"],
+      nearbyTopics: ["backup", "storage"],
+    })
+    expect(normalizeAdContext({ position, primaryTopic: "Hosting" })).toEqual({
+      position,
+      primaryTopic: "hosting",
+    })
+    expect(normalizeAdContext({ position, nearbyTopics: ["cloud"] })).toEqual({
+      position,
+      nearbyTopics: ["cloud"],
+    })
+    expect(normalizeAdContext({ position, primaryTopic: "a private search" })).toBeUndefined()
+    expect(
+      normalizeAdContext({ position, path: "/", nearbyTopics: Array(9).fill("a") }),
+    ).toBeUndefined()
+  })
+
   it("drops sensitive routes and unbounded values", () => {
     for (const path of [
       "/search/secret",
