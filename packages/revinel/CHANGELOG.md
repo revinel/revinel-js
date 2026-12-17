@@ -1,5 +1,20 @@
 # revinel
 
+## 0.12.0
+
+### Minor Changes
+
+- Pass the public slug of a product in `context.product` on comparison pages. You can omit the path and topics when you provide a product and a position. Ad rotation stays the same.
+- Pass optional page context to `getAd`, `getAds`, `useAd` and `useAds`. The first ad can include a decision ID. Pass the ad to `useTracking` to count renders, visible impressions and clicks separately. Headless clients can call `recordRender` and pass the decision ID to tracking methods. Ad rotation stays the same.
+
+  Changing `resetKey` starts a new visit even if the previous page had no ad. Returning to a cached ad counts its render and visible impression again.
+- Use `context.primaryTopic` for the main subject of a page and `context.nearbyTopics` for categories next to the first ad. Both fields are optional. Ad rotation stays the same.
+- Skip impression and click requests from pages on local or private hosts. The Revinel API ignores those events, so the SDK no longer sends them and logs one notice to the console instead. Pages pointed at a local Revinel API still send them. The new `isLocalHostname` export is the check the SDK and the API share.
+
+### Patch Changes
+
+- `useTracking` now resets the impression timer when the ad falls below the visibility threshold or the reader switches tabs. By default, at least 50% of the ad must stay in view for 500 ms.
+
 ## 0.11.0
 
 ### Minor Changes

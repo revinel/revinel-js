@@ -1,6 +1,6 @@
 {
   "name": "revinel",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "description": "Official JavaScript SDK for Revinel: fetch and track publisher ads, React hooks, and the advertiser tier selector.",
   "keywords": [
     "ad-server",

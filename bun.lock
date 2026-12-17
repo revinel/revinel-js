@@ -10,7 +10,7 @@
     },
     "packages/revinel": {
       "name": "revinel",
-      "version": "0.11.0",
+      "version": "0.12.0",
       "devDependencies": {
         "@happy-dom/global-registrator": "^20.10.6",
         "@testing-library/react": "^16.3.2",
