@@ -1,6 +1,7 @@
 export interface RevinelAdContext {
   position: string
   path?: string
+  product?: string
   topics?: readonly string[]
   intent?: string
   section?: string
@@ -51,12 +52,14 @@ export function normalizeAdContext(input?: RevinelAdContext): RevinelAdContext |
   const topics = [...new Set(input.topics?.map(key))]
     .filter((topic): topic is string => !!topic)
     .sort()
-  if (!path && !topics.length) {
+  const product = key(input.product)
+  if (!path && !product && !topics.length) {
     return
   }
   return {
     position,
     path,
+    product,
     topics: topics.length ? topics : undefined,
     intent: key(input.intent),
     section: key(input.section),

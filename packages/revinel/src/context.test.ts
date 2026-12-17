@@ -31,6 +31,19 @@ describe("ad context", () => {
     )
   })
 
+  it("accepts a public product without a path and drops invalid identifiers", () => {
+    const position = "first"
+    expect(normalizeAdContext({ position, product: " Google-Analytics " })).toEqual({
+      position,
+      product: "google-analytics",
+    })
+    expect(normalizeAdContext({ position, product: "personal query" })).toBeUndefined()
+    expect(normalizeAdContext({ position, product: "a".repeat(33), topics: ["privacy"] })).toEqual({
+      position,
+      topics: ["privacy"],
+    })
+  })
+
   it("drops sensitive routes and unbounded values", () => {
     for (const path of [
       "/search/secret",
