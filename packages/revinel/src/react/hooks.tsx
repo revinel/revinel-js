@@ -56,7 +56,7 @@ export interface RevinelTrackingOptions {
  * Use the cleanup returned by React 19 callback refs, falling back to
  * `ref(null)` for React 18 callbacks.
  */
-export function applyRef<T>(ref: Ref<T> | undefined, node: T): (() => void) | undefined {
+function applyRef<T>(ref: Ref<T> | undefined, node: T): (() => void) | undefined {
   if (typeof ref === "function") {
     const cleanup = ref(node)
     return typeof cleanup === "function" ? cleanup : () => ref(null)

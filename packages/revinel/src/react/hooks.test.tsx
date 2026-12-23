@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, jest, mock } from "bun:test"
 import { cleanup, render } from "@testing-library/react"
 import type { PropsWithChildren, Ref } from "react"
-import { applyRef, useTracking, type RevinelTrackingOptions } from "./hooks"
+import { useTracking, type RevinelTrackingOptions } from "./hooks"
 import { RevinelProvider } from "./provider"
 import { fireIntersect, queueIntersect } from "./test-setup"
 
@@ -52,42 +52,6 @@ function renderSlot(options?: RevinelTrackingOptions) {
   return { ...view, impressions: () => impressions }
 }
 
-describe("applyRef", () => {
-  it("assigns and clears an object ref", () => {
-    const ref: { current: string | null } = { current: null }
-    const cleanup = applyRef(ref, "node")
-    expect(ref.current).toBe("node")
-    cleanup?.()
-    expect(ref.current).toBeNull()
-  })
-
-  it("synthesizes a null detach for a callback ref without cleanup", () => {
-    const calls: (string | null)[] = []
-    const cleanup = applyRef((value: string | null) => {
-      calls.push(value)
-    }, "node")
-    expect(calls).toEqual(["node"])
-    cleanup?.()
-    expect(calls).toEqual(["node", null])
-  })
-
-  it("honors a callback ref's returned cleanup (React 19) and never calls it with null", () => {
-    const calls: (string | null)[] = []
-    const userCleanup = mock(() => {})
-    const cleanup = applyRef((value: string | null) => {
-      calls.push(value)
-      return userCleanup
-    }, "node")
-    cleanup?.()
-    expect(userCleanup).toHaveBeenCalledTimes(1)
-    expect(calls).toEqual(["node"])
-  })
-
-  it("returns undefined for a missing ref", () => {
-    expect(applyRef(undefined, "node")).toBeUndefined()
-  })
-})
-
 describe("useTracking ref composition", () => {
   it("composes an object ref: set on mount, nulled on unmount", () => {
     const ref: Ref<HTMLElement> = { current: null }
@@ -104,9 +68,20 @@ describe("useTracking ref composition", () => {
         calls.push(node)
       },
     })
-    expect(calls.at(-1)).toBeInstanceOf(HTMLAnchorElement)
+    expect(calls).toEqual([expect.any(HTMLAnchorElement)])
     unmount()
-    expect(calls.at(-1)).toBeNull()
+    expect(calls).toEqual([expect.any(HTMLAnchorElement), null])
+  })
+
+  it("runs a React 19 callback ref's cleanup without calling the ref with null", () => {
+    const userCleanup = mock(() => {})
+    const ref = mock(() => userCleanup)
+    const { unmount } = renderSlot({ ref })
+
+    expect(ref).toHaveBeenCalledWith(expect.any(HTMLAnchorElement))
+    unmount()
+    expect(userCleanup).toHaveBeenCalledTimes(1)
+    expect(ref).toHaveBeenCalledTimes(1)
   })
 
   it("records one impression once viewable (no ref passed)", () => {
